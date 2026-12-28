@@ -7,8 +7,10 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import sys
 import tempfile
+import uuid
 from copy import copy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -598,18 +600,30 @@ def rebuild(args):
     for r in eligible:
         y, m, _ = parse_date(r.date)
         groups.setdefault((y, m), []).append(r)
+    out_root = Path(args.out_root)
+    out_root_resolved = out_root.resolve()
+    protected = [Path(args.daily), Path(args.responses), Path(args.template)]
+    for item in protected:
+        item_resolved = item.resolve()
+        if (
+            out_root_resolved == item_resolved
+            or item_resolved in out_root_resolved.parents
+            or out_root_resolved in item_resolved.parents
+        ):
+            raise RebuildError(f"output root overlaps an input path: {out_root}")
+    for fixed in (Path.cwd().resolve(), Path.home().resolve()):
+        if out_root_resolved == fixed or out_root_resolved in fixed.parents:
+            raise RebuildError(f"refusing to replace unsafe output root: {out_root}")
+    if out_root.exists() and not out_root.is_dir():
+        raise RebuildError(f"output root exists and is not a directory: {out_root}")
+
     # Validate every template and all capacities before changing any output.
     plans = []
     for (y, m), records in sorted(groups.items()):
-        out = Path(args.out_root) / str(y) / f"SVM-0000-DA57-XX0001_rev_{m:02d}.xlsx"
-        source = out if out.exists() else Path(args.template)
-        if out.resolve() == Path(args.template).resolve():
-            raise RebuildError(f"refusing to overwrite template: {out}")
-        if (
-            out.resolve() == Path(args.daily).resolve()
-            or out.resolve() == Path(args.responses).resolve()
-        ):
-            raise RebuildError(f"output path overlaps an input directory: {out}")
+        final_out = out_root / str(y) / f"SVM-0000-DA57-XX0001_rev_{m:02d}.xlsx"
+        source = final_out if final_out.exists() else Path(args.template)
+        if final_out.resolve() == Path(args.template).resolve():
+            raise RebuildError(f"refusing to overwrite template: {final_out}")
         wb = load_workbook(source, read_only=False)
         ws = locate_sheet(wb)
         h = locate_header(ws)
@@ -618,14 +632,26 @@ def rebuild(args):
         wb.close()
         if len(records) > cap:
             raise RebuildError(f"capacity insufficient for {y}/{m:02d}: {len(records)} > {cap}")
-        plans.append((source, out, records, y, m))
-    for source, out, records, y, m in plans:
-        write_month(source, out, records, summaries, args.today, y, m)
-    if input_hashes != digest_tree([args.daily, args.responses, args.template]):
-        raise RebuildError("input hash changed during run")
+        plans.append((source, final_out, records, y, m))
+
+    # Build in a sibling staging directory, then replace out-root atomically.
+    out_root.parent.mkdir(parents=True, exist_ok=True)
+    staging = out_root.parent / f".{out_root.name}.tmp-{uuid.uuid4().hex[:8]}"
+    try:
+        for source, final_out, records, y, m in plans:
+            staged = staging / str(y) / final_out.name
+            write_month(source, staged, records, summaries, args.today, y, m)
+        if input_hashes != digest_tree([args.daily, args.responses, args.template]):
+            raise RebuildError("input hash changed during run")
+        if out_root.exists():
+            shutil.rmtree(out_root)
+        staging.replace(out_root)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
     print(f"Monthly workbooks rebuilt: {len(plans)}")
-    for _, out, records, y, m in plans:
-        print(f"{y}/{m:02d}: {len(records)} rows; {out}")
+    for _, final_out, records, y, m in plans:
+        print(f"{y}/{m:02d}: {len(records)} rows; {final_out}")
     print(
         f"Daily forms: {len(dr)}; discrepancies: {len(eligible)}; "
         f"positive-only excluded: {len(positives)}; orphan responses: {len(orphans)}"
@@ -643,7 +669,7 @@ def main():
     p.add_argument("--daily", required=True)
     p.add_argument("--responses", required=True)
     p.add_argument("--template", required=True)
-    p.add_argument("--out-root", default="output")
+    p.add_argument("--out-root", default="out")
     p.add_argument("--today", required=True)
     p.add_argument("--summaries")
     p.add_argument("--prepare")

@@ -1,0 +1,13 @@
+[project]
+name = "document-center-supervision-skills"
+version = "1.0.0"
+description = "Standalone monthly Persian F-05 ledger rebuild from F-04 supervision forms"
+readme = "myskill.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "openpyxl>=3.1.0",
+]
+
+[tool.uv]
+package = false
