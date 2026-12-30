@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import shutil
+import unicodedata
 import sys
 import tempfile
 import uuid
@@ -354,6 +355,25 @@ def read_form(path, section):
         wb.close()
 
 
+def version_key(path):
+    """Return sortable version key for a filename; higher = newer.
+
+    Supports rev_0 < rev_A < rev_A1 < rev_B (digits before letters at each
+    character position, longer suffix wins). Files without a rev suffix are
+    treated as base revision 0.
+    """
+    stem = unicodedata.normalize("NFKD", path.stem)
+    stem = "".join(ch for ch in stem if unicodedata.category(ch) != "Mn")
+    m = re.search(r"(?i)(?:^|[-_ ])rev[-_ ]?([0-9A-Za-z]+)$", stem)
+    rev = m.group(1).upper() if m else "0"
+    def token(c):
+        if c.isdigit():
+            return (0, int(c))
+        if c.isalpha():
+            return (1, ord(c))
+        return (-1, 0)
+    return tuple(token(c) for c in rev)
+
 def scan(folder, section):
     root = Path(folder)
     if not root.is_dir():
@@ -369,18 +389,40 @@ def scan(folder, section):
         records.append(read_form(path, section))
     return records, skipped
 
+def select_latest(records):
+    """Keep only the highest revision per canonical document number."""
+    chosen = {}
+    discarded = []
+    collisions = []
+    for r in sorted(records, key=lambda x: str(x.path)):
+        if r.doc not in chosen:
+            chosen[r.doc] = r
+            continue
+        old = chosen[r.doc]
+        old_key, new_key = version_key(old.path), version_key(r.path)
+        if new_key > old_key:
+            discarded.append(str(old.path.name))
+            chosen[r.doc] = r
+        elif new_key < old_key:
+            discarded.append(str(r.path.name))
+        else:
+            collisions.append((r.doc, old.path.name, r.path.name))
+    if collisions:
+        details = "; ".join(f"{doc}: {a} / {b}" for doc, a, b in collisions)
+        raise RebuildError(f"duplicate revision for document numbers: {details}")
+    return list(chosen.values()), sorted(discarded)
+
 
 def collect(daily, responses):
     dr, skd = scan(daily, "daily")
     rr, skr = scan(responses, "response") if responses else ([], [])
+    dr, daily_superseded = select_latest(dr)
+    rr, response_superseded = select_latest(rr)
     keys = [r.doc for r in dr]
     if not dr:
         raise RebuildError("no daily F-04 forms")
     if any(not k for k in keys):
         raise RebuildError("daily form has empty document number")
-    dup = sorted({k for k in keys if keys.count(k) > 1})
-    if dup:
-        raise RebuildError(f"duplicate daily document numbers: {dup}")
     by = {r.doc: r for r in dr}
     orphans = []
     for r in rr:
@@ -426,7 +468,18 @@ def collect(daily, responses):
     warnings = [
         f"{len(skd)} non-F-04 daily files skipped",
         f"{len(skr)} non-F-04 response files skipped",
-    ] + [w for r in dr + rr for w in r.warnings]
+    ]
+    if daily_superseded:
+        warnings.append(
+            "higher revisions used; lower daily forms ignored: "
+            + ", ".join(daily_superseded)
+        )
+    if response_superseded:
+        warnings.append(
+            "higher revisions used; lower response forms ignored: "
+            + ", ".join(response_superseded)
+        )
+    warnings += [w for r in dr + rr for w in r.warnings]
     return dr, eligible, positives, sorted(orphans), warnings
 
 

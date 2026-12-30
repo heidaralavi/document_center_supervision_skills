@@ -370,6 +370,8 @@
   "warnings": [
     "39 non-F-04 daily files skipped",
     "0 non-F-04 response files skipped",
+    "higher revisions used; lower daily forms ignored: SV1-0710-DT93-CH0005_rev_0.xlsx",
+    "higher revisions used; lower response forms ignored: SV1_0520-DT93_bc0401_rev_A.xlsx",
     "SV1-0710-DT93-CH0001: non-date deadline retained: 'تعویض شوت های ورودی و خروجی باکت در اولین توقف سرد سالیانه'"
   ]
 }
