@@ -1,0 +1,88 @@
+{
+  "year": 1405,
+  "note": "شاخص‌های تکمیلی دستورالعمل که ردیف در قالب F-06 ندارند",
+  "weeks": {
+    "39": {
+      "week": 39,
+      "start": "1405/09/21",
+      "end": "1405/09/27",
+      "counts": {
+        "F": 0,
+        "D": 0,
+        "X": 0,
+        "NA": 0
+      },
+      "field_rate": null,
+      "discrepancy_rate": null,
+      "prev_field_rate": null,
+      "prev_discrepancy_rate": null,
+      "overdue": 0,
+      "prev_overdue": null,
+      "visit_completion_rate": null,
+      "visit_completion_note": "تعداد بازدید برنامه‌ریزی‌شده در فرم‌های ورودی موجود نیست؛ محاسبه نشد.",
+      "mean_closure_days": null,
+      "mean_closure_by_severity": {},
+      "closed_in_week": [],
+      "reinspection_compliance_rate": null,
+      "reinspection_note": "فرم بازرسی مجدد (F-08) در داده‌ها نیست؛ محاسبه نشد.",
+      "evidence_complete_rate": 1.0,
+      "evidence_note": "نسبت مغایرت‌های ثبت‌شده تا پایان هفته با شرح و شواهد متنی (بخش الف) پر؛ ارزیابی کیفیت عکس انجام نمی‌شود."
+    },
+    "40": {
+      "week": 40,
+      "start": "1405/09/28",
+      "end": "1405/10/04",
+      "counts": {
+        "F": 51,
+        "D": 7,
+        "X": 14,
+        "NA": 40
+      },
+      "field_rate": 0.8793103448275862,
+      "discrepancy_rate": 0.19444444444444445,
+      "prev_field_rate": null,
+      "prev_discrepancy_rate": null,
+      "overdue": 2,
+      "prev_overdue": 0,
+      "visit_completion_rate": null,
+      "visit_completion_note": "تعداد بازدید برنامه‌ریزی‌شده در فرم‌های ورودی موجود نیست؛ محاسبه نشد.",
+      "mean_closure_days": null,
+      "mean_closure_by_severity": {},
+      "closed_in_week": [],
+      "reinspection_compliance_rate": null,
+      "reinspection_note": "فرم بازرسی مجدد (F-08) در داده‌ها نیست؛ محاسبه نشد.",
+      "evidence_complete_rate": 1.0,
+      "evidence_note": "نسبت مغایرت‌های ثبت‌شده تا پایان هفته با شرح و شواهد متنی (بخش الف) پر؛ ارزیابی کیفیت عکس انجام نمی‌شود."
+    },
+    "41": {
+      "week": 41,
+      "start": "1405/10/05",
+      "end": "1405/10/11",
+      "counts": {
+        "F": 37,
+        "D": 11,
+        "X": 5,
+        "NA": 31
+      },
+      "field_rate": 0.7708333333333334,
+      "discrepancy_rate": 0.09433962264150944,
+      "prev_field_rate": 0.8793103448275862,
+      "prev_discrepancy_rate": 0.19444444444444445,
+      "overdue": 4,
+      "prev_overdue": 2,
+      "visit_completion_rate": null,
+      "visit_completion_note": "تعداد بازدید برنامه‌ریزی‌شده در فرم‌های ورودی موجود نیست؛ محاسبه نشد.",
+      "mean_closure_days": 2.0,
+      "mean_closure_by_severity": {
+        "S1": 2.0
+      },
+      "closed_in_week": [
+        "SV1-0710-DT93-CH0005"
+      ],
+      "reinspection_compliance_rate": null,
+      "reinspection_note": "فرم بازرسی مجدد (F-08) در داده‌ها نیست؛ محاسبه نشد.",
+      "evidence_complete_rate": 1.0,
+      "evidence_note": "نسبت مغایرت‌های ثبت‌شده تا پایان هفته با شرح و شواهد متنی (بخش الف) پر؛ ارزیابی کیفیت عکس انجام نمی‌شود."
+    }
+  }
+}
