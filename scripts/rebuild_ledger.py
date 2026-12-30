@@ -61,6 +61,16 @@ MONTHS = {
     11: "بهمن",
     12: "اسفند",
 }
+SECTION_KEYS = ("الف", "ب", "پ", "ت")
+ALLOWED_STATUS = (
+    "ثبت‌شده",
+    "تخصیص‌یافته",
+    "در حال رفع",
+    "منتظر راستی‌آزمایی",
+    "بسته",
+    "ابطال",
+)
+OVERRIDE_FIELDS = ("responsible", "deadline", "status", "verify_date", "registrar")
 HEADERS = [
     "شماره مغایرت",
     "تاریخ ثبت",
@@ -263,6 +273,25 @@ class Record:
     closure: str | None
     registrar: str | None = None
     warnings: list[str] = field(default_factory=list)
+    sections: dict = field(default_factory=dict)
+
+
+def read_sections(ws):
+    """Collect labelled text of sections الف/ب/پ/ت (col A label, col I value)."""
+    sections = {key: {} for key in SECTION_KEYS}
+    current = None
+    for row in range(1, ws.max_row + 1):
+        a = label(ws.cell(row, 1).value)
+        if not a:
+            continue
+        if a.startswith("بخش "):
+            current = next((k for k in SECTION_KEYS if a.startswith(f"بخش {k}")), None)
+            continue
+        if current:
+            val = clean(ws.cell(row, 9).value)
+            if val:
+                sections[current][a] = val
+    return sections
 
 
 def read_form(path, section):
@@ -286,11 +315,11 @@ def read_form(path, section):
         checked = [
             x
             for x in ("مغایرت", "نکته مثبت")
-            if re.search(rf"[{re.escape(TICKS)}]\\s*{re.escape(x)}", kindtext)
+            if re.search(rf"[{re.escape(TICKS)}]\s*{re.escape(x)}", kindtext)
         ]
         closuretext = clean(ws[CELLS["closure"]].value)
         closure = next(
-            (x for x in ("بسته", "باز") if re.search(rf"[{re.escape(TICKS)}]\\s*{x}", closuretext)),
+            (x for x in ("بسته", "باز") if re.search(rf"[{re.escape(TICKS)}]\s*{x}", closuretext)),
             None,
         )
         deadline_raw = t("deadline")
@@ -319,6 +348,7 @@ def read_form(path, section):
             closure,
             registrar,
             warnings,
+            read_sections(ws),
         )
     finally:
         wb.close()
@@ -369,6 +399,18 @@ def collect(daily, responses):
             val = getattr(r, attr)
             if val:
                 setattr(base, attr, val)
+        for sec, items in (r.sections or {}).items():
+            for k, v in items.items():
+                if not v:
+                    continue
+                cur = base.sections.setdefault(sec, {}).get(k)
+                # A response's untouched checklist template (boxes only, no tick)
+                # must not erase a filled/ticked value from the daily form.
+                if cur and "☐" in v and not any(
+                    ch in v for ch in "☒✔✓✗✘xX×"
+                ):
+                    continue
+                base.sections[sec][k] = v
         if not base.registrar:
             base.registrar = r.registrar
     positives = sorted(r.doc for r in dr if not r.description and r.positive)
@@ -398,6 +440,7 @@ def summary_payload(records, positives, orphans, warnings):
                 "severity": r.severity,
                 "record_date": r.date,
                 "description": r.description,
+                "sections": r.sections,
             }
             for r in records
         ],
@@ -441,7 +484,8 @@ def find_footer(ws, header):
     raise RebuildError("F-05 footer marker (وضعیت:) missing; refusing to guess capacity")
 
 
-def row_values(r, summary, today):
+def row_values(r, summary, today, override=None):
+    ov = override or {}
     if r.closure == "بسته":
         status = "بسته"
     elif r.corrective:
@@ -450,9 +494,21 @@ def row_values(r, summary, today):
         status = "تخصیص‌یافته"
     else:
         status = "ثبت‌شده"
+    if "status" in ov:
+        status = ov["status"]
+    responsible = ov.get("responsible", r.responsible)
+    registrar = ov.get("registrar", r.registrar)
+    verify_date = ov.get("verify_date", r.verify_date)
+    if "deadline" in ov:
+        deadline_raw = ov["deadline"]
+        ds = dates(deadline_raw)
+        deadline = ds[0] if len(ds) == 1 else None
+    else:
+        deadline_raw = r.deadline_raw
+        deadline = r.deadline
     lag = None
-    if r.deadline and status not in {"بسته", "ابطال"}:
-        n = days_between(parse_date(r.deadline), parse_date(today))
+    if deadline and status not in {"بسته", "ابطال"}:
+        n = days_between(parse_date(deadline), parse_date(today))
         lag = n if n > 0 else None
     return {
         "A": r.doc,
@@ -461,11 +517,11 @@ def row_values(r, summary, today):
         "D": r.equipment,
         "E": r.severity,
         "F": summary.strip(),
-        "G": r.responsible,
-        "H": r.deadline_raw or None,
+        "G": responsible,
+        "H": deadline_raw or None,
         "I": status,
-        "J": r.verify_date,
-        "K": r.registrar,
+        "J": verify_date,
+        "K": registrar,
         "L": lag,
     }
 
@@ -493,7 +549,8 @@ def metadata(wb, year, month):
     return ws, header
 
 
-def write_month(template, out, records, summaries, today, year, month):
+def write_month(template, out, records, summaries, today, year, month, review=None):
+    review = review or {}
     wb = load_workbook(template)
     ws, header = metadata(wb, year, month)
     footer = find_footer(ws, header)
@@ -522,7 +579,7 @@ def write_month(template, out, records, summaries, today, year, month):
         ws.row_dimensions[row].height = None
     for i, r in enumerate(records):
         row = header + 1 + i
-        values = row_values(r, summaries[r.doc], today)
+        values = row_values(r, summaries[r.doc], today, review.get(r.doc))
         for col_idx, key in enumerate("ABCDEFGHIJKL", 1):
             cell = ws.cell(row, col_idx)
             cell.value = values.get(key)
@@ -556,6 +613,21 @@ def write_month(template, out, records, summaries, today, year, month):
             raise RebuildError(f"freeze pane changed for {out}")
         if clean(cws.cell(header + 1, 6).value) != summaries[records[0].doc]:
             raise RebuildError(f"summary validation failed for {out}")
+        for i, r in enumerate(records):
+            ov = review.get(r.doc) or {}
+            checks = {
+                "responsible": (7, "G"),
+                "deadline": (8, "H"),
+                "status": (9, "I"),
+                "verify_date": (10, "J"),
+                "registrar": (11, "K"),
+            }
+            values = row_values(r, summaries[r.doc], today, ov)
+            for field, (col, key) in checks.items():
+                if field in ov and clean(cws.cell(header + 1 + i, col).value) != clean(
+                    values[key]
+                ):
+                    raise RebuildError(f"field review validation failed for {r.doc} ({field})")
         if cws.max_row < footer - 1:
             raise RebuildError(f"footer/capacity changed for {out}")
     finally:
@@ -570,6 +642,37 @@ def atomic_json(path, payload):
         f.write("\n")
         tmp = Path(f.name)
     tmp.replace(p)
+
+
+def load_review(path, keys):
+    if not path:
+        return {}
+    review = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(review, dict):
+        raise RebuildError("field review must be a JSON object mapping doc_no to overrides")
+    unknown = sorted(set(review) - keys)
+    if unknown:
+        raise RebuildError(f"field review has unknown doc numbers: {unknown}")
+    for doc, item in review.items():
+        if not isinstance(item, dict):
+            raise RebuildError(f"field review entry must be an object: {doc}")
+        bad = sorted(set(item) - set(OVERRIDE_FIELDS) - {"note"})
+        if bad:
+            raise RebuildError(f"field review has unsupported fields for {doc}: {bad}")
+        note = item.get("note")
+        if not isinstance(note, str) or not note.strip():
+            raise RebuildError(f"field review entry requires a non-empty reason note: {doc}")
+        for field in OVERRIDE_FIELDS:
+            if field not in item:
+                continue
+            val = item[field]
+            if not isinstance(val, str) or not val.strip():
+                raise RebuildError(f"invalid {field} override for {doc}")
+            if field == "status" and val not in ALLOWED_STATUS:
+                raise RebuildError(f"invalid status override for {doc}: {val}")
+            if field == "verify_date":
+                parse_date(val)
+    return review
 
 
 def rebuild(args):
@@ -595,6 +698,14 @@ def rebuild(args):
     for key, s in summaries.items():
         if not s.strip() or len(s.strip()) > 300 or "\n" in s or "\r" in s:
             raise RebuildError(f"invalid summary for {key}")
+    review = load_review(args.field_review, keys)
+    for key, item in review.items():
+        if "deadline" in item:
+            ds = dates(item["deadline"])
+            if len(ds) != 1:
+                warnings.append(
+                    f"{key}: field review non-date deadline: {item['deadline']!r}"
+                )
     parse_date(args.today)
     groups = {}
     for r in eligible:
@@ -640,7 +751,7 @@ def rebuild(args):
     try:
         for source, final_out, records, y, m in plans:
             staged = staging / str(y) / final_out.name
-            write_month(source, staged, records, summaries, args.today, y, m)
+            write_month(source, staged, records, summaries, args.today, y, m, review)
         if input_hashes != digest_tree([args.daily, args.responses, args.template]):
             raise RebuildError("input hash changed during run")
         if out_root.exists():
@@ -655,6 +766,9 @@ def rebuild(args):
     print(
         f"Daily forms: {len(dr)}; discrepancies: {len(eligible)}; "
         f"positive-only excluded: {len(positives)}; orphan responses: {len(orphans)}"
+    )
+    print(
+        f"Field review overrides applied: {len(review)} of {len(keys)} documents"
     )
     for w in warnings:
         if w:
@@ -672,6 +786,7 @@ def main():
     p.add_argument("--out-root", default="out")
     p.add_argument("--today", required=True)
     p.add_argument("--summaries")
+    p.add_argument("--field-review")
     p.add_argument("--prepare")
     a = p.parse_args()
     try:
